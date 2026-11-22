@@ -67,3 +67,48 @@
 .session-edit-buttons{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 @media(max-width:850px){.session-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.sessionform{grid-template-columns:repeat(2,minmax(0,1fr))}.sessionform label:first-child,.sessionform label:nth-child(3){grid-column:auto}.sessionform .session-memo-field{grid-column:1/-1}.sessionform #addSession{grid-column:1/-1}}
 @media(max-width:520px){.session-create{padding:12px}.session-overview-number{font-size:19px}.sessionrow{align-items:stretch}.session-row-actions{width:100%}.session-row-actions .btn{flex:1}.session-edit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.session-edit-grid .wide{grid-column:1/-1}}
+
+/* PARTY | Attendance dropdown visual cues (2026-11-22)
+   Presentation only. No attendance, Firebase or ticket-calculation logic changed.
+   :has(option:checked) updates automatically when selection changes. */
+#check .attendrow > select,
+#check .attendrow .attendance-ticket-wrap > select {
+  font-weight: 800;
+  transition: color .12s ease, background-color .12s ease, border-color .12s ease;
+}
+/* 출석 여부: 참석 초록, 불참 빨강, 제외 보라 */
+#check .attendrow > select:has(option[value="present"]:checked) {
+  color: #a1f5bc;
+  background-color: #133b2b;
+  border-color: #4dbb7b;
+}
+#check .attendrow > select:has(option[value="absent"]:checked) {
+  color: #ffb0b5;
+  background-color: #45242e;
+  border-color: #e37885;
+}
+#check .attendrow > select:has(option[value="exempt"]:checked) {
+  color: #dac7fa;
+  background-color: #302641;
+  border-color: #876fb1;
+}
+/* 참여 방식: 직접 초록, 오토 노랑, 미확인 황갈색 */
+#check .attendrow .attendance-ticket-wrap > select:has(option[value="direct"]:checked) {
+  color: #a1f5bc;
+  background-color: #133b2b;
+  border-color: #4dbb7b;
+}
+#check .attendrow .attendance-ticket-wrap > select:has(option[value="auto"]:checked) {
+  color: #ffe17b;
+  background-color: #4b3b19;
+  border-color: #e5bb52;
+}
+#check .attendrow .attendance-ticket-wrap > select:has(option[value="clone"]:checked) {
+  color: #a1f5bc;
+  background-color: #133b2b;
+  border-color: #4dbb7b;
+}
+#check .attendrow .attendance-ticket-wrap > select:has(option[value=""]:checked):not(:disabled) {
+  color: #e8c69b;
+  border-color: #8b7b68;
+}
