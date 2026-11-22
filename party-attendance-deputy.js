@@ -57,6 +57,11 @@ function stateOf(member,s){
  if(value==='present')return PVP.has(s.content)?(mode==='auto'?'auto':mode==='direct'?'direct':'unconfirmed'):'present';
  return value;
 }
+function paintState(select,value){
+ const kind = value==='absent' ? 'state-absent' : value==='exempt' ? 'state-exempt' : (value==='direct'||value==='auto'||value==='present') ? 'state-participating' : value==='unconfirmed' ? 'state-unconfirmed' : 'state-empty';
+ select.classList.remove('state-empty','state-unconfirmed','state-participating','state-absent','state-exempt');
+ select.classList.add(kind);
+}
 function editableMembers(s){const attendance=server.raw.attendance[s.id]||{};return server.raw.members.filter(m=>(m.active||Object.prototype.hasOwnProperty.call(attendance,m.id))&&!isDeputyDate(m,s.date));}
 function renderMembers(){
  const grid=$('members');grid.replaceChildren();const s=selectedSession();
@@ -74,7 +79,9 @@ function renderMembers(){
   const select=document.createElement('select');select.setAttribute('aria-label',member.name+' 출석 상태');
   for(const [key,label] of statuses){const opt=document.createElement('option');opt.value=key;opt.textContent=label;select.append(opt);}
   select.value=value;
+  paintState(select,value);
   select.addEventListener('change',()=>{const next=select.value,previous=server.raw.attendance[s.id]?.[member.id]||'',oldMode=server.raw.participationModes[s.id]?.[member.id]||'';
+   paintState(select,next);
    // Sunday clone (legacy) is shown as participating but kept unchanged unless explicitly edited.
    const prevText=previous==='present'?(PVP.has(s.content)?(oldMode==='auto'?'auto':oldMode==='direct'?'direct':'unconfirmed'):'present'):previous;
    if(next===prevText)draft.delete(member.id);else draft.set(member.id,next);
