@@ -42,7 +42,7 @@ const $=id=>document.getElementById(id),days=['일','월','화','수','목','금
    const el=document.createElement('div');el.className='notice-edit-card';
    el.innerHTML='<div class="notice-edit-head"><strong>공지사항</strong><button type="button" class="action danger notice-delete">삭제</button></div>'
       +'<div class="field"><label>제목</label><input class="notice-title" maxlength="100" placeholder="공지 제목" style="width:100%"></div>'
-      +'<div class="field"><label>내용</label><textarea class="notice-body" maxlength="3000" rows="4" placeholder="공지 내용"></textarea></div>'
+      +'<div class="field"><label>내용</label><textarea class="notice-body" maxlength="10000" rows="4" placeholder="공지 내용"></textarea></div>'
       +'<div class="notice-edit-options"><label>게시 날짜 <input type="date" class="notice-date"></label>'
       +'<label><input type="checkbox" class="notice-pinned"> 맨 위 고정 (중요)</label></div>';
    el.querySelector('.notice-title').value=n.title||'';
