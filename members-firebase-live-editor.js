@@ -179,6 +179,35 @@ $('currentSessionLabel').textContent=session?`${session.content} · ${session.ro
 }}
 const stats=$('statsBody');stats.replaceChildren();for(const m of state.members.filter(m=>m.active||$('showInactive').checked)){const counts={present:0,absent:0,exempt:0,missing:0,prejoin:0};for(const s of state.sessions){if(beforeJoin(m,s)){counts.prejoin++;continue}const v=state.attendance[s.id]?.[m.id];if(v==='present')counts.present++;else if(v==='absent')counts.absent++;else if(v==='exempt')counts.exempt++;else counts.missing++}const denom=counts.present+counts.absent;const cells=[m.name+(m.active?'':' (탈퇴)'),m.joinDate||'미확인',counts.present,counts.absent,counts.exempt,counts.missing,counts.prejoin,`${counts.present}/${denom}`,denom?Math.round(counts.present/denom*100)+'%':'—'];const tr=document.createElement('tr');for(const t of cells){const td=document.createElement('td');td.textContent=String(t);tr.append(td)}stats.append(tr)}
 renderContentStats();renderContributionPanel();}
+// 회차 삭제는 해당 session ID에 연결된 자료만 정리한다. 다른 회차·문파원은 변경하지 않는다.
+function deleteSessionWithConfirmation(s){
+ if(!state.sessions.some(row=>row.id===s.id))return alert('이미 삭제된 회차야. 목록을 새로고침해 줘.');
+ if(window.PARTY_LIVE_SYNC&&window.PARTY_LIVE_SYNC_READY!==true)return alert('Firebase 이전 변경사항의 저장이 끝난 후 삭제해 줘. 상단의 동기화 완료 표시를 먼저 확인해.');
+ // Firebase 운영 장부의 최소 회차 개수 안전 검사와 동일하게 유지한다.
+ if(window.PARTY_LIVE_SYNC&&state.sessions.length<=14)return alert('Firebase 장부 안전 검사에 필요한 최소 회차 수(14개)를 유지해야 해. 이 회차는 삭제할 수 없어.');
+ const sid=s.id;
+ const attendanceCount=Object.keys(state.attendance?.[sid]||{}).length;
+ const modeCount=Object.keys(state.participationModes?.[sid]||{}).length;
+ const rankCount=Object.keys(state.contributionRanks?.[sid]||{}).length;
+ const message=`⚠ 정말 이 회차를 삭제할까?\n\n${s.content} · ${s.round}회차 · ${s.date}\n\n함께 삭제되는 기록\n- 출석 ${attendanceCount}건\n- 직접/오토/분신 ${modeCount}건\n- 개인 기여도 순위 ${rankCount}건\n\n다른 회차의 출석·기여도 기록은 유지돼.\n삭제된 회차는 백업이 없으면 복구할 수 없어. 먼저 JSON 백업을 권장해.`;
+ if(!confirm(message))return;
+ // 저장 실패 시 편집기 내부 원본을 되돌릴 수 있도록 관련 객체를 복사한다.
+ const previous={sessions:state.sessions,attendance:state.attendance,participationModes:state.participationModes,contributionRanks:state.contributionRanks};
+ state.sessions=state.sessions.filter(row=>row.id!==sid);
+ state.attendance={...state.attendance};delete state.attendance[sid];
+ state.participationModes={...(state.participationModes||{})};delete state.participationModes[sid];
+ state.contributionRanks={...(state.contributionRanks||{})};delete state.contributionRanks[sid];
+ // 이미 뽑은 동점 추첨 이력은 감사 기록으로 보존한다. 집계 스냅샷이 달라지면 자동으로 무효 처리된다.
+ if(!save()){
+  Object.assign(state,previous);
+  render();
+  return;
+ }
+ if(activeSession===sid)activeSession=null;
+ if(editingSessionId===sid)editingSessionId=null;
+ for(const key of Object.keys(roundSelection))if(roundSelection[key]===sid)delete roundSelection[key];
+ render();refreshDraftRound();
+}
 function renderSessionManager(){
  const total=state.sessions.length;$('sessionTotal').textContent=`전체 ${total}회차`;
  const overview=$('sessionOverview');overview.replaceChildren();
@@ -204,7 +233,12 @@ function renderSessionManager(){
   const actions=el('div','session-row-actions');
   const choose=el('button','btn secondary',s.id===activeSession?'선택됨':'출석 체크');choose.type='button';choose.onclick=()=>{activeSession=s.id;editingSessionId=null;render();$('attendanceArea').scrollIntoView({block:'center',behavior:'smooth'})};
   const edit=el('button','btn secondary',editingSessionId===s.id?'수정 닫기':'수정');edit.type='button';edit.setAttribute('aria-expanded',String(editingSessionId===s.id));edit.onclick=()=>{editingSessionId=editingSessionId===s.id?null:s.id;renderSessionManager()};
-  const del=el('button','btn danger','삭제');del.type='button';del.onclick=()=>{if(!confirm(`${s.content} ${s.round}회차 (${s.date})와 해당 출석 기록을 모두 삭제할까? JSON 백업이 없다면 복구할 수 없어.`))return;state.sessions=state.sessions.filter(x=>x.id!==s.id);delete state.attendance[s.id];if(state.participationModes)delete state.participationModes[s.id];if(activeSession===s.id)activeSession=null;editingSessionId=null;update();refreshDraftRound()};
+  // 운영 화면에는 danger 버튼 숨김 CSS가 있으므로, 회차 삭제 버튼만 예외로 표시한다.
+  const del=el('button','btn danger session-delete-button','삭제');del.type='button';
+  del.style.setProperty('display','inline-flex','important');
+  del.setAttribute('aria-label',`${s.content} ${s.round}회차 삭제`);
+  del.title='해당 회차의 출석·참여 방식·기여도 기록도 함께 삭제';
+  del.onclick=()=>deleteSessionWithConfirmation(s);
   actions.append(choose,edit,del);line.append(main,actions);
   if(editingSessionId===s.id){const panel=el('div','session-edit');panel.append(el('h4','',`${s.content} · ${s.round}회차 수정`));const grid=el('div','session-edit-grid');
    const round=editField('회차 번호','number',s.round),date=editField('참여 날짜','date',s.date),time=editField('시작 시간','time',s.startTime),memo=editField('특이사항 메모','text',s.memo,60);memo.wrap.className='wide';grid.append(round.wrap,date.wrap,time.wrap,memo.wrap);panel.append(grid);
