@@ -15,10 +15,14 @@ function modeInfo(member,session){
  if(statusKey(member.status)!=='present')return null;
  if(!showModes(session))return {kind:'legacy',text:'기존 기준 · 1장',tickets:1};
  const pv=isPvP(session),mode=member.mode;
- if(mode==='direct')return {kind:'direct',text:`직접 참여 · ${pv?2:1}장`,tickets:pv?2:1};
- if(pv&&mode==='auto')return {kind:'auto',text:'오토 방어 · 1장',tickets:1};
- if(!pv&&mode==='clone')return {kind:'clone',text:'분신 등록 · 0장',tickets:0};
- return {kind:'unconfirmed',text:`방식 확인 필요 · 임시 ${pv?2:1}장`,tickets:pv?2:1};
+ const legacy=session.date<'2026-12-07';
+ const fallback=legacy?(pv?(mode==='auto'?1:2):(mode==='clone'?0:1)):
+  session.content==='신기 쟁탈전'?(mode==='auto'?1:4):session.content==='미혹의 정원'?(mode==='auto'?1:3):1;
+ const tickets=Number.isSafeInteger(member.tickets)&&member.tickets>=0?member.tickets:fallback;
+ if(mode==='direct')return {kind:'direct',text:`직접 참여 · ${tickets}장`,tickets};
+ if(pv&&mode==='auto')return {kind:'auto',text:`오토 방어 · ${tickets}장`,tickets};
+ if(!pv&&mode==='clone')return {kind:'clone',text:`분신 등록 · ${tickets}장`,tickets};
+ return {kind:'unconfirmed',text:`방식 확인 필요 · 임시 ${tickets}장`,tickets};
 }
 function modeStats(session){
  const info={direct:0,auto:0,clone:0,unconfirmed:0,provisional:0,tickets:0};

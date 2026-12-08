@@ -1,6 +1,6 @@
 (function(global){'use strict';
 // 공개용 출석 자료 생성. 로컬 원본의 출석, 회차, 보상 장부는 수정하지 않는다.
-const START='2026-10-30';
+const START='2026-10-30',NEW_START='2026-12-07';
 const PVP=new Set(['신기 쟁탈전','미혹의 정원']);
 const CONTENTS=new Set(['신기 쟁탈전','미혹의 정원','요신토벌령','결계지방어']);
 const safeName=value=>String(value??'').slice(0,35);
@@ -18,7 +18,8 @@ function createPayload(data){
    const rawMode=data.participationModes?.[s.id]?.[m.id];
    const mode=(rawMode==='direct'||(pv&&rawMode==='auto')||(!pv&&rawMode==='clone'))?rawMode:'unconfirmed';
    entry.mode=mode;
-   entry.tickets=pv?(mode==='auto'?1:2):(mode==='clone'?0:1);
+   entry.tickets=s.date<NEW_START?(pv?(mode==='auto'?1:2):(mode==='clone'?0:1)):
+    s.content==='신기 쟁탈전'?(mode==='auto'?1:4):s.content==='미혹의 정원'?(mode==='auto'?1:3):1;
    if(mode==='unconfirmed')entry.provisional=true; // 임시 계산값. 직접 참여 확정 아님.
    return entry;
   });

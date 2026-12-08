@@ -1,15 +1,23 @@
 (()=>{'use strict';
 const KEY='party-guild-firebase-live-editor-v1';const $=id=>document.getElementById(id);
 const CONTENTS=['요신토벌령','결계지방어','미혹의 정원','신기 쟁탈전'];
-const EMPTY=()=>({version:1,members:[],sessions:[],attendance:{},participationModes:{}});
+const EMPTY=()=>({version:1,members:[],sessions:[],attendance:{},participationModes:{},contributionRanks:{},contributionTieDraws:{}});
 let state;let activeSession=null;let sessionFilter="all";let editingSessionId=null;const roundSelection={};
 const uid=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'m'+Date.now().toString(36)+Math.random().toString(36).slice(2);
 const validDate=v=>typeof v==='string'&&(/^\d{4}-\d{2}-\d{2}$/.test(v)||v==='');
 const beforeJoin=(m,s)=>!!m.joinDate&&s.date<(m.eligibleFrom||m.joinDate)&&!state.attendance[s.id]?.[m.id];
 // 2026-10-30부터 새 정산 규칙. 기존 출석 값은 그대로 보존하며 참여 방식만 별도 저장한다.
 const TICKET_START='2026-10-30';
+const NEW_TICKET_START='2026-12-07';
 const isPvP=s=>s.content==='신기 쟁탈전'||s.content==='미혹의 정원';
-const ticketCount=(s,status,mode)=>status!=='present'?0:s.date<TICKET_START?1:isPvP(s)?(mode==='auto'?1:2):(mode==='clone'?0:1);
+const ticketCount=(s,status,mode)=>{
+ if(status!=='present')return 0;
+ if(s.date<TICKET_START)return 1;
+ if(s.date<NEW_TICKET_START)return isPvP(s)?(mode==='auto'?1:2):(mode==='clone'?0:1);
+ if(s.content==='신기 쟁탈전')return mode==='auto'?1:4;
+ if(s.content==='미혹의 정원')return mode==='auto'?1:3;
+ return 1; // 2026-12-07 이후 요신/결계는 분신도 기본 1장. 직접 만근은 별도.
+};
 
 const nowDate=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const validRound=n=>Number.isSafeInteger(n)&&n>=1&&n<=9999;
@@ -60,7 +68,26 @@ for(const [sessionId,modes] of Object.entries(rawModes)){
   }
  }
 }
-return {version:1,members,sessions,attendance,participationModes}};
+const contributionRanks={};
+ if(x.contributionRanks!==undefined){
+  if(!x.contributionRanks||typeof x.contributionRanks!=='object'||Array.isArray(x.contributionRanks))throw Error('기여도 기록 형식 오류');
+  for(const [sid,rows] of Object.entries(x.contributionRanks)){
+   if(!sessionIds.has(sid))continue;
+   if(!rows||typeof rows!=='object'||Array.isArray(rows))throw Error('기여도 회차 기록 오류');
+   for(const [mid,n] of Object.entries(rows)){
+    if(ids.has(mid)&&Number.isInteger(n)&&n>=1&&n<=10)(contributionRanks[sid]??={})[mid]=n;
+   }
+  }
+ }
+ const contributionTieDraws={};
+ if(x.contributionTieDraws!==undefined){
+  if(!x.contributionTieDraws||typeof x.contributionTieDraws!=='object'||Array.isArray(x.contributionTieDraws))throw Error('동점 추첨 기록 형식 오류');
+  for(const [key,record] of Object.entries(x.contributionTieDraws)){
+   if(key.length>100||!record||typeof record!=='object'||typeof record.snapshot!=='string'||!Array.isArray(record.order)||record.order.length>500)continue;
+   contributionTieDraws[key]={snapshot:record.snapshot.slice(0,20000),order:record.order.filter(id=>ids.has(id)),at:String(record.at||'').slice(0,40)};
+  }
+ }
+ return {version:1,members,sessions,attendance,participationModes,contributionRanks,contributionTieDraws}};
 try{state=safeData(JSON.parse(localStorage.getItem(KEY)||'null'))}catch{state=EMPTY()}
 function save(){try{window.PARTY_HISTORY?.beforeSave(KEY,JSON.stringify(state));localStorage.setItem(KEY,JSON.stringify(state));window.PARTY_LIVE_SYNC?.(state);$('saveStatus').textContent='Firebase 원본·공개 장부 저장 대기';$('saveStatus').style.color='#e6c892';return true}catch(e){$('saveStatus').textContent='저장 실패! 백업 필요';alert('브라우저 저장에 실패했어: '+e.message);return false}}
 function update(){save();render()}
@@ -100,7 +127,7 @@ $('currentSessionLabel').textContent=session?`${session.content} · ${session.ro
  if(session.date>=TICKET_START){
   const wrap=document.createElement('div');wrap.className='attendance-ticket-wrap';
   const mode=document.createElement('select');mode.setAttribute('aria-label',m.name+' 참여 방식');
-  const choices=isPvP(session)?[['','⚠ 참여 방식 확인 필요'],['direct','직접 참여 · 2장'],['auto','오토 방어 · 1장']]:[['','⚠ 참여 방식 확인 필요'],['direct','직접 참여 · 1장'],['clone','분신 등록 · 0장']];
+  const choices=isPvP(session)?[['','⚠ 참여 방식 확인 필요'],['direct',`직접 참여 · ${ticketCount(session,'present','direct')}장`],['auto','오토 방어 · 1장']]:[['','⚠ 참여 방식 확인 필요'],['direct','직접 참여 · 1장'],['clone',`분신 등록 · ${ticketCount(session,'present','clone')}장`]];
   for(const [value,label] of choices){const o=document.createElement('option');o.value=value;o.textContent=label;mode.append(o)}
   const stored=state.participationModes?.[session.id]?.[m.id];
   mode.value=choices.some(c=>c[0]===stored)?stored:'';
@@ -115,7 +142,7 @@ $('currentSessionLabel').textContent=session?`${session.content} · ${session.ro
  area.append(r)
 }}
 const stats=$('statsBody');stats.replaceChildren();for(const m of state.members.filter(m=>m.active||$('showInactive').checked)){const counts={present:0,absent:0,exempt:0,missing:0,prejoin:0};for(const s of state.sessions){if(beforeJoin(m,s)){counts.prejoin++;continue}const v=state.attendance[s.id]?.[m.id];if(v==='present')counts.present++;else if(v==='absent')counts.absent++;else if(v==='exempt')counts.exempt++;else counts.missing++}const denom=counts.present+counts.absent;const cells=[m.name+(m.active?'':' (탈퇴)'),m.joinDate||'미확인',counts.present,counts.absent,counts.exempt,counts.missing,counts.prejoin,`${counts.present}/${denom}`,denom?Math.round(counts.present/denom*100)+'%':'—'];const tr=document.createElement('tr');for(const t of cells){const td=document.createElement('td');td.textContent=String(t);tr.append(td)}stats.append(tr)}
-renderContentStats();}
+renderContentStats();renderContributionPanel();}
 function renderSessionManager(){
  const total=state.sessions.length;$('sessionTotal').textContent=`전체 ${total}회차`;
  const overview=$('sessionOverview');overview.replaceChildren();
@@ -227,4 +254,184 @@ if(bulkConfirm)bulkConfirm.onclick=()=>{
  if(!confirm(`${session.content} ${session.date} · 참여 방식 미확인 ${unknown.length}명을 모두 직접 참여로 확정할까?\n실제로 오토·분신이었던 사람은 먼저 구분하거나 확정 후 반드시 수정해 줘.`))return;
  state.participationModes[session.id]??={};for(const m of unknown)state.participationModes[session.id][m.id]='direct';update();
 };
+// CONTRIBUTION RANKS (2026-12): stored alongside the private attendance state.
+// Never updates attendance, historical sessions or the public attendance payload.
+let contributionSelectedSessionId='';
+let contributionLastPeriod='';
+const CONTRIBUTION_CONTENTS=new Set(['요신토벌령','신기 쟁탈전']);
+const CONTRIBUTION_ALL=['요신토벌령','결계지방어','미혹의 정원','신기 쟁탈전'];
+function contributionPeriod(){
+ const start=$('lotteryStart')?.value||'2026-12-07',end=$('lotteryEnd')?.value||nowDate();
+ return {start,end,valid:/^\d{4}-\d\d-\d\d$/.test(start)&&/^\d{4}-\d\d-\d\d$/.test(end)&&start<=end};
+}
+function contributionIsDirect(memberId,s){
+ return state.attendance?.[s.id]?.[memberId]==='present'&&state.participationModes?.[s.id]?.[memberId]==='direct';
+}
+function contributionReport(start,end){
+ const periodSessions=state.sessions.filter(s=>s.date>=start&&s.date<=end);
+ const rankedSessions=periodSessions.filter(s=>CONTRIBUTION_CONTENTS.has(s.content));
+ const periodComplete=CONTRIBUTION_ALL.every(c=>periodSessions.some(s=>s.content===c));
+ const members=state.members.filter(m=>m.active).map(m=>{
+  const tally=Array(11).fill(0);let score=0,directCount=0,recordedCount=0;
+  for(const session of periodSessions)if(contributionIsDirect(m.id,session))directCount++;
+  for(const session of rankedSessions){
+   const rank=state.contributionRanks?.[session.id]?.[m.id];
+   if(!Number.isInteger(rank)||rank<1||rank>10)continue;
+   recordedCount++;
+   if(!contributionIsDirect(m.id,session))continue;
+   tally[rank]++;
+   score+=11-rank;
+  }
+  const allDirect=periodComplete&&periodSessions.length>0&&directCount===periodSessions.length;
+  return {id:m.id,name:m.name,score,tally,directCount,allDirect,recordedCount};
+ }).filter(m=>m.score>0);
+ // Total score comes first; attendance is considered only when scores match.
+ const compare=(a,b)=>b.score-a.score||Number(b.allDirect)-Number(a.allDirect)||b.directCount-a.directCount||
+  (()=>{for(let i=1;i<=10;i++){const diff=b.tally[i]-a.tally[i];if(diff)return diff}return 0})();
+ const tieKey=m=>JSON.stringify([m.score,m.allDirect,m.directCount,...m.tally.slice(1)]);
+ members.sort((a,b)=>compare(a,b)||a.id.localeCompare(b.id));
+ const snapshot=JSON.stringify(members.map(m=>[m.id,m.score,m.allDirect,m.directCount,...m.tally.slice(1)]));
+ const periodKey=start+'|'+end;
+ const drawn=state.contributionTieDraws?.[periodKey];
+ const drawValid=drawn?.snapshot===snapshot&&Array.isArray(drawn.order)&&drawn.order.length===members.length&&new Set(drawn.order).size===members.length&&members.every(m=>drawn.order.includes(m.id));
+ if(drawValid){const position=new Map(drawn.order.map((id,i)=>[id,i]));members.sort((a,b)=>compare(a,b)||position.get(a.id)-position.get(b.id));}
+ const unresolved=[];
+ for(let i=0;i<members.length;){let j=i+1;while(j<members.length&&compare(members[i],members[j])===0)j++;
+  if(j-i>1&&i<5&&!drawValid)unresolved.push({start:i,end:j,names:members.slice(i,j).map(m=>m.name)});
+  i=j;
+ }
+ const invalidRanks=rankedSessions.reduce((n,s)=>n+Object.keys(state.contributionRanks?.[s.id]||{}).filter(id=>!contributionIsDirect(id,s)).length,0);
+ return {members,top:members.slice(0,5),unresolved,drawValid,periodKey,snapshot,periodSessions,rankedSessions,periodComplete,invalidRanks,compare,tieKey};
+}
+function contributionDrawTies(){
+ const {start,end,valid}=contributionPeriod();if(!valid)return alert('분배 기간 날짜를 확인해 줘.');
+ const result=contributionReport(start,end);
+ if(!result.unresolved.length)return alert('동점 추첨이 필요한 구간이 없어.');
+ if(!confirm('누적 기여도·직접 만근·직접 참여 횟수·주간 1~10위 기록까지 같은 문파원끼리 마지막 순위를 추첨할까? 추첨 결과는 Firebase 장부에 보존돼.'))return;
+ const members=result.members,order=[];
+ for(let i=0;i<members.length;){let j=i+1;while(j<members.length&&result.compare(members[i],members[j])===0)j++;
+  const group=members.slice(i,j).map(m=>m.id);
+  if(group.length>1){const arr=new Uint32Array(group.length);crypto.getRandomValues(arr);const keys=group.map((id,k)=>({id,r:arr[k]}));keys.sort((a,b)=>a.r-b.r||a.id.localeCompare(b.id));order.push(...keys.map(k=>k.id));}
+  else order.push(...group);
+  i=j;
+ }
+ state.contributionTieDraws??={};
+ state.contributionTieDraws[result.periodKey]={snapshot:result.snapshot,order,at:new Date().toISOString()};
+ update();
+}
+function contributionDownload(){
+ const {start,end,valid}=contributionPeriod();if(!valid)return alert('집계 날짜를 확인해 줘.');
+ const result=contributionReport(start,end);
+ if(result.top.length!==5||result.unresolved.length)return alert('후보 5명이 확정되지 않았어. 순위를 입력하고 최종 동점 추첨을 마쳐 줘.');
+ if(window.PARTY_LIVE_SYNC_READY!==true)return alert('Firebase 서버 저장 완료 표시를 확인한 후 다운로드해 줘.');
+ const weights=[6,5,4,3,2];const participants={};
+ result.top.forEach((m,i)=>{participants[m.name]=weights[i]});
+ const payload={schema_version:2,settlement_period:$('lotteryPeriod')?.value||start.slice(0,7),attendance_range:{start,end},content_filter:'contribution_top5',source_session_ids:result.rankedSessions.map(s=>s.id),policy:'party-contribution-top5-v1',ranks:result.top.map((m,i)=>({position:i+1,name:m.name,score:m.score,tickets:weights[i],directAll:m.allDirect,directCount:m.directCount})),tie_draw:state.contributionTieDraws?.[result.periodKey]?.snapshot===result.snapshot?state.contributionTieDraws[result.periodKey].at:null,participants};
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`party-contribution-top5-${start}-${end}.json`;
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+function contributionPanel(){
+ let panel=$('partyContributionPanel');if(panel)return panel;
+ panel=document.createElement('section');panel.id='partyContributionPanel';panel.className='panel';
+ panel.innerHTML=`<div class="panelhead"><div><span class="eyebrow">PARTY CONTRIBUTION · TOP 5</span><h2>🏆 요신·신기 주간 순위 / 월간 기여도 TOP 5</h2></div></div>
+ <p class="help">게임의 주간 기여도 순위 1~10위를 입력하면, 위쪽 <b>집계 시작·종료 날짜</b>를 기준으로 자동 합산해. <b>기여 점수는 실제 직접 참여 기록이 있어야 반영</b>돼. 출석·기존 회차는 변경하지 않아.</p>
+ <div class="actions" style="align-items:center;gap:10px;flex-wrap:wrap"><label for="contributionSession">기록할 회차</label><select id="contributionSession" style="min-width:250px;max-width:100%;background:#17263b;color:#fff;border:1px solid #8c795d;padding:8px;border-radius:7px"></select><span class="help" id="contributionSavedCount"></span></div>
+ <div id="contributionRankFields" style="display:grid;gap:7px;margin-top:13px"></div>
+ <p class="help">공동 순위는 해당 순위의 '+ 공동 순위' 버튼으로 추가해. 11위 이하는 입력하지 않아도 돼. 이미 저장된 회차도 다시 수정할 수 있어.</p>
+ <div class="actions"><button class="btn primary" type="button" id="contributionSave">선택한 회차 순위 저장 (Firebase)</button></div>
+ <div id="contributionResult" style="margin-top:18px"></div>`;
+ $('lotteryExport').insertAdjacentElement('afterend',panel);
+ const sel=$('contributionSession');sel.addEventListener('change',()=>{contributionSelectedSessionId=sel.value;contributionRenderFields()});
+ $('contributionSave').addEventListener('click',contributionSaveFields);
+ for(const id of ['lotteryStart','lotteryEnd','lotteryPeriod'])$(id)?.addEventListener('change',()=>{contributionRenderResults();contributionRenderFields()});
+ return panel;
+}
+function contributionSelect(memberId=''){
+ const sel=document.createElement('select');sel.className='contribution-rank-person';sel.style.cssText='min-width:175px;max-width:100%;padding:7px;background:#1b2a41;color:#fff;border:1px solid #796c59;border-radius:6px';
+ const blank=document.createElement('option');blank.value='';blank.textContent='— 문파원 선택 —';sel.append(blank);
+ for(const m of state.members.filter(m=>m.active||m.id===memberId).sort((a,b)=>a.name.localeCompare(b.name,'ko'))){const o=document.createElement('option');o.value=m.id;o.textContent=m.name+(m.active?'':' (탈퇴)');sel.append(o)}
+ sel.value=memberId;return sel;
+}
+function contributionRenderFields(){
+ const session=state.sessions.find(s=>s.id===contributionSelectedSessionId);
+ const area=$('contributionRankFields');if(!area)return;area.replaceChildren();
+ if(!session)return;
+ const stored=state.contributionRanks?.[session.id]||{};
+ for(let rank=1;rank<=10;rank++){
+  const row=document.createElement('div');row.className='contribution-rank-row';row.dataset.rank=String(rank);
+  row.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid #455269;border-radius:9px;padding:7px 10px';
+  const label=document.createElement('strong');label.textContent=rank+'위 · '+(11-rank)+'점';label.style.cssText='width:90px;min-width:90px';row.append(label);
+  const cells=document.createElement('div');cells.className='contribution-rank-members';cells.style.cssText='display:flex;flex-wrap:wrap;gap:7px;flex:1';row.append(cells);
+  const selected=Object.entries(stored).filter(([,r])=>r===rank).map(([id])=>id);
+  function addSelector(id=''){
+   const wrap=document.createElement('span');wrap.style.cssText='display:inline-flex;align-items:center;gap:4px';
+   wrap.append(contributionSelect(id));
+   if(cells.children.length){const minus=document.createElement('button');minus.type='button';minus.className='btn secondary';minus.style.padding='5px 9px';minus.textContent='×';minus.title='공동 순위 입력칸 제거';minus.onclick=()=>wrap.remove();wrap.append(minus)}
+   cells.append(wrap);
+  }
+  (selected.length?selected:['']).forEach(addSelector);
+  const add=document.createElement('button');add.type='button';add.className='btn secondary';add.textContent='+ 공동 순위';add.onclick=()=>addSelector();row.append(add);
+  area.append(row);
+ }
+ $('contributionSavedCount').textContent=`입력된 순위 ${Object.keys(stored).length}명`;
+}
+function contributionSaveFields(){
+ const session=state.sessions.find(s=>s.id===contributionSelectedSessionId);if(!session)return alert('기록할 회차를 먼저 선택해 줘.');
+ const rows={},seen=new Set();let invalid=[];
+ for(const row of $('contributionRankFields').querySelectorAll('.contribution-rank-row')){
+  const rank=Number(row.dataset.rank);
+  for(const sel of row.querySelectorAll('select')){
+   if(!sel.value)continue;
+   if(seen.has(sel.value))return alert('같은 문파원을 여러 순위에 넣을 수 없어.');
+   seen.add(sel.value);rows[sel.value]=rank;
+   if(!contributionIsDirect(sel.value,session))invalid.push(sel.options[sel.selectedIndex].text);
+  }
+ }
+ if(invalid.length&&!confirm('다음 문파원은 해당 회차 직접 참여 기록이 없어 기여도 점수에 반영되지 않아:\n'+invalid.slice(0,15).join(', ')+'\n\n순위만 먼저 저장할까?'))return;
+ state.contributionRanks??={};state.contributionRanks[session.id]=rows;
+ update();
+}
+function contributionRenderResults(){
+ const area=$('contributionResult');if(!area)return;
+ const {start,end,valid}=contributionPeriod();area.replaceChildren();
+ if(!valid){area.textContent='집계 기간을 확인해 줘.';return}
+ const report=contributionReport(start,end);
+ const heading=document.createElement('h3');heading.textContent=`📊 ${start} ~ ${end} · 기여도 누적 TOP 5`;area.append(heading);
+ const summary=document.createElement('p');summary.className='help';summary.textContent=`요신·신기 ${report.rankedSessions.length}회차 / 입력된 점수 보유자 ${report.members.length}명 · 만근은 해당 기간 4종 컨텐츠 전체 회차 직접 참여 기준`;
+ area.append(summary);
+ if(report.invalidRanks){const warning=document.createElement('p');warning.className='help';warning.style.color='#ffcf90';warning.textContent=`⚠ 순위는 입력됐지만 직접 참여가 확인되지 않아 제외된 기록 ${report.invalidRanks}건`;area.append(warning)}
+ if(!report.periodComplete){const warning=document.createElement('p');warning.className='help';warning.style.color='#ffcf90';warning.textContent='⚠ 집계 기간에 4종 컨텐츠가 모두 포함되지 않았어. 이 기간만으로는 전체 만근 여부를 확정할 수 없어.';area.append(warning)}
+ if(!report.members.length){const p=document.createElement('p');p.className='help';p.textContent='해당 기간에 직접 참여로 인정된 기여도 순위 입력이 없어.';area.append(p);return}
+ const wrap=document.createElement('div');wrap.className='tablewrap';const table=document.createElement('table');const header=document.createElement('thead');header.innerHTML='<tr><th>누적 순위</th><th>문파원</th><th>기여도</th><th>직접 만근</th><th>직접 참여</th><th>특별 추첨권</th></tr>';table.append(header);
+ const tbody=document.createElement('tbody');
+ report.members.slice(0,Math.max(5,Math.min(report.members.length,10))).forEach((m,i)=>{
+  const tr=document.createElement('tr');const vals=[`${i+1}위${report.unresolved.some(g=>i>=g.start&&i<g.end)?' (동점 추첨 대기)':''}`,m.name,`${m.score}점`,m.allDirect?'✓ 만근':'—',`${m.directCount}/${report.periodSessions.length}회`,i<5&&!report.unresolved.length?`${[6,5,4,3,2][i]}장 (${[30,25,20,15,10][i]}%)`:i<5?'미확정':'—'];
+  vals.forEach(value=>{const td=document.createElement('td');td.textContent=value;tr.append(td)});tbody.append(tr);
+ });table.append(tbody);wrap.append(table);area.append(wrap);
+ if(report.unresolved.length){const warning=document.createElement('p');warning.className='help';warning.style.color='#ffcf90';warning.textContent='⚠ 누적 점수·만근·직접 참여 횟수·주간 세부 순위가 모두 같은 동점자가 있어. 동점 추첨 전에는 최종 TOP 5와 당첨 확률이 확정되지 않아.';area.append(warning)}
+ if(report.top.length<5){const warning=document.createElement('p');warning.className='help';warning.textContent=`현재 직접 참여 기여도 기록이 ${report.top.length}명뿐이어서 최종 5명 확정 전이야.`;area.append(warning)}
+ const actions=document.createElement('div');actions.className='actions';actions.style.marginTop='12px';
+ if(report.unresolved.length){const draw=document.createElement('button');draw.className='btn secondary';draw.type='button';draw.textContent='🎲 완전 동점자 순위 추첨 · 결과 저장';draw.onclick=contributionDrawTies;actions.append(draw)}
+ const download=document.createElement('button');download.className='btn primary';download.type='button';download.textContent='🎲 상위 5명 특별 추첨 명단 JSON';download.disabled=report.top.length!==5||!!report.unresolved.length;download.onclick=contributionDownload;actions.append(download);
+ area.append(actions);
+ const note=document.createElement('p');note.className='help';note.textContent='동점 처리: 직접 만근 → 전체 직접 참여 횟수 → 주간 1위·2위·3위…횟수 → 완전 동점 시 별도 추첨. 후보는 최대 5명, 추첨권 6·5·4·3·2장.';area.append(note);
+}
+function renderContributionPanel(){
+ // The HTML is left untouched to avoid overwriting independent homepage changes.
+ const checkHelp=$('check')?.querySelector('p.help');
+ if(checkHelp)checkHelp.textContent='참석/불참/제외를 기록한 뒤 참여 방식을 선택해 줘. 2026-12-06까지 기존 추첨권 유지, 12-07부터 신기 직접 4장 · 미혹 직접 3장 · 오토 1장, 요신/결계 참여 1장. 전체 직접 만근은 분배 기간 총회차 모두 직접 참여 시 +10장. 참여 방식 미확인은 임시 직접 계산이므로 확인이 필요해.';
+ const policyHelp=[...($('lotteryExport')?.querySelectorAll('p.help')||[])].find(e=>e.textContent.includes('2026년 10월 28일'));
+ if(policyHelp)policyHelp.textContent='📌 기간별 적용: 2026-10-29 이전은 종전 기준, 10/30~12/06은 신기/미혹 직접 2장 · 오토 1장, 요신/결계 직접 1장 · 분신 0장 유지. 12/07 이후 회차만 신기 직접 4장, 미혹 직접 3장, 요신/결계 참여 1장으로 적용해. 전체 컨텐츠 직접 만근 +10장은 분배 기간의 모든 회차가 직접 참여로 확인될 때만 지급해. 이전 회차 기록은 그대로 보존돼.';
+ contributionPanel();
+ const sel=$('contributionSession'),period=contributionPeriod();
+ const choices=state.sessions.filter(s=>CONTRIBUTION_CONTENTS.has(s.content)).sort((a,b)=>b.date.localeCompare(a.date)||b.round-a.round);
+ const previous=contributionSelectedSessionId;
+ sel.replaceChildren();
+ for(const s of choices){const o=document.createElement('option');o.value=s.id;o.textContent=`${s.date} · ${s.content} ${s.round}회차`;sel.append(o)}
+ if(choices.length){contributionSelectedSessionId=choices.some(s=>s.id===previous)?previous:choices.find(s=>period.valid&&s.date>=period.start&&s.date<=period.end)?.id||choices[0].id;sel.value=contributionSelectedSessionId;}
+ else contributionSelectedSessionId='';
+ contributionRenderFields();contributionRenderResults();
+}
+
 render();})();
