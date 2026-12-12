@@ -105,13 +105,27 @@ const bulk=$('confirmUnclassifiedBtn');
 if(bulk){const unknown=session&&session.date>=TICKET_START?state.members.filter(m=>state.attendance[session.id]?.[m.id]==='present'&&!state.participationModes?.[session.id]?.[m.id]):[];bulk.style.display=unknown.length?'inline-block':'none';bulk.textContent=`미확인 ${unknown.length}명 직접 참여로 확정`;}
 $('currentSessionLabel').textContent=session?`${session.content} · ${session.round}회차 · ${sessionDescription(session)}`:'회차를 선택해 줘';const area=$('attendanceArea');area.replaceChildren();if(session){
  if(CONTRIBUTION_CONTENTS.has(session.content)){
-  const savedRankCount=Object.keys(state.contributionRanks?.[session.id]||{}).length;
-  const hint=el('p','help contribution-rank-hint', '🏆 '+session.content+' · 출석/참여 방식 옆에서 개인 기여도 순위만 선택해 줘. 1~10위 = 10~1점, 선택하지 않으면 11위 이하(0점). 직접 참여한 문파원만 누적 점수에 반영돼. 공동 순위도 입력 가능. 현재 '+savedRankCount+'명 순위 기록됨.');
+  // 실제로 점수가 인정되는 직접 참여자만 집계한다. 공동 순위면 10명을 넘을 수도 있다.
+  const rankedDirect=Object.entries(state.contributionRanks?.[session.id]||{}).filter(([mid,rank])=>Number.isInteger(rank)&&rank>=1&&rank<=10&&contributionIsDirect(mid,session));
+  const scoredCount=rankedDirect.length;
+  const hint=el('div','help contribution-rank-hint');
+  hint.setAttribute('aria-live','polite');
+  const guide=el('div','contribution-rank-guide','🏆 '+session.content+' · 이름 옆에서 1~10위 순위만 선택해 줘. 선택하지 않으면 11위 이하(0점)이며, 직접 참여만 기여도에 반영돼.');
+  const counter=el('div','contribution-rank-count');
+  counter.append(el('span','contribution-rank-count-label','기여도 점수 기록'),el('strong','contribution-rank-count-number',scoredCount+'명'));
+  if(scoredCount>10)counter.append(el('small','contribution-rank-tie-note','공동 순위 포함'));
+  hint.append(guide,counter);
   area.append(hint);
  }
  const records=state.attendance[session.id]||{};const sessionMembers=state.members.filter(m=>m.active||Object.prototype.hasOwnProperty.call(records,m.id));if(!sessionMembers.length){const p=document.createElement('p');p.className='muted';p.textContent='먼저 문파원을 추가해 줘.';area.append(p)}for(const m of sessionMembers){
  const r=document.createElement('div');r.className='attendrow'+(session.date>=TICKET_START?' ticket-mode-row':'');
  const name=document.createElement('strong');name.textContent=m.name+(m.active?'':' (탈퇴)');
+  const storedScoreRank=state.contributionRanks?.[session.id]?.[m.id];
+  const hasScoredRank=CONTRIBUTION_CONTENTS.has(session.content)&&Number.isInteger(storedScoreRank)&&storedScoreRank>=1&&storedScoreRank<=10&&contributionIsDirect(m.id,session);
+  if(hasScoredRank){
+   r.classList.add('contribution-scored-row');
+   name.append(el('span','contribution-earned-badge','🏅 +'+(11-storedScoreRank)+'점'));
+  }
  const sel=document.createElement('select');sel.setAttribute('aria-label',m.name+' 출석');
  for(const [value,label] of [['','미입력'],['present','참석'],['absent','불참'],['exempt','제외']]){
   const o=document.createElement('option');o.value=value;o.textContent=label;sel.append(o)
@@ -409,8 +423,18 @@ function ensureContributionRankStyles(){
  .contribution-rank-input label{display:grid;gap:4px;font-size:11px;color:#f2d498;font-weight:600}
  .contribution-rank-input select{max-width:100%;min-width:0;width:100%;padding:8px 6px;color:#fff;border:1px solid #867254;border-radius:7px;background:#25324a;font-size:13px}
  .contribution-rank-input select:disabled{opacity:.5;cursor:not-allowed}
- .contribution-rank-hint{border-left:3px solid #debb79;background:#2a364b;padding:9px 12px;border-radius:5px;margin:7px 0 12px}
- @media(max-width:850px){.attendrow.ticket-mode-row.contribution-input-row,.attendrow.contribution-input-row:not(.ticket-mode-row){grid-template-columns:1fr;gap:6px}.contribution-rank-input label{font-size:12px}}
+ .contribution-rank-hint{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;border-left:3px solid #debb79;background:#2a364b;padding:10px 12px;border-radius:5px;margin:7px 0 12px}
+ .contribution-rank-guide{flex:1 1 390px;line-height:1.6}
+ .contribution-rank-count{display:flex;align-items:center;flex-wrap:wrap;gap:8px;background:#45371f;border:1px solid #bb9854;color:#ffebba;padding:7px 12px;border-radius:8px;font-variant-numeric:tabular-nums}
+ .contribution-rank-count-label{font-size:12px;font-weight:600}
+ .contribution-rank-count-number{font-size:19px;color:#ffe19b;white-space:nowrap}
+ .contribution-rank-tie-note{color:#ffdc90;font-size:11px}
+ .attendrow.contribution-input-row.contribution-scored-row{background:linear-gradient(90deg,rgba(144,104,44,.30),rgba(88,81,65,.12));border-left:4px solid #f1c66e!important;border-radius:8px;padding-left:12px;box-shadow:inset 0 0 0 1px rgba(231,186,93,.23)}
+ .contribution-scored-row > strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .contribution-earned-badge{display:inline-flex;align-items:center;gap:3px;background:#815e25;color:#fff4d6;font-size:11px;font-weight:750;line-height:1.35;padding:4px 7px;border:1px solid #dfb861;border-radius:20px;white-space:nowrap}
+ .contribution-scored-row .contribution-rank-input select{background:#584322;border-color:#ebc06a;color:#fff5d5;font-weight:750}
+ .contribution-scored-row .contribution-rank-input label{color:#ffe1a0}
+ @media(max-width:850px){.attendrow.ticket-mode-row.contribution-input-row,.attendrow.contribution-input-row:not(.ticket-mode-row){grid-template-columns:1fr;gap:6px}.contribution-rank-input label{font-size:12px}.contribution-rank-hint{align-items:stretch}.contribution-rank-count{justify-content:center}.attendrow.contribution-input-row.contribution-scored-row{padding-left:10px}}
  `;
  document.head.append(style);
 }
