@@ -8,6 +8,9 @@ const roundNav=$('roundNav'),summaryBar=$('statusSummary'),filterArea=$('statusF
 const order=['요신토벌령','결계지방어','미혹의 정원','신기 쟁탈전'];
 const labels={present:'참석',absent:'불참',exempt:'제외',missing:'미입력'};
 const displayOrder=['present','absent','exempt','missing'];
+const RANK_CONTENTS=new Set(['요신토벌령','신기 쟁탈전']);
+const contributionRank=m=>Number.isInteger(m?.contributionRank)&&m.contributionRank>=1&&m.contributionRank<=10&&statusKey(m.status)==='present'&&m.mode==='direct'?m.contributionRank:null;
+const rankedMembers=s=>RANK_CONTENTS.has(s?.content)?(s.members||[]).filter(m=>contributionRank(m)!==null).slice().sort((a,b)=>contributionRank(a)-contributionRank(b)||String(a.name).localeCompare(String(b.name),'ko')):[];
 const TICKET_START='2026-10-30';
 const isPvP=s=>s.content==='신기 쟁탈전'||s.content==='미혹의 정원';
 const showModes=s=>s.date>=TICKET_START;
@@ -75,6 +78,7 @@ function renderDate(){
   text.append(h2,sub);heading.append(text,pill);card.append(heading);
   const stats=mk('div','card-stats');for(const key of displayOrder){const item=mk('div','card-stat '+key);item.append(mk('strong','',count[key]),mk('span','',labels[key]));stats.append(item)}card.append(stats);
   if(showModes(s)){const m=modeStats(s);const detail=mk('p','card-ticket-info',`추첨권 합계 ${m.tickets}장${m.unconfirmed?` · 방식 확인 필요 ${m.unconfirmed}명 (임시 포함)`:''}`);card.append(detail)}
+ if(RANK_CONTENTS.has(s.content)&&rankedMembers(s).length){card.append(mk('p','card-rank-info',`🏆 개인 기여도 ${rankedMembers(s).length}명 기록 · 상세창에서 순위 확인`))}
   const view=mk('button','view-button','출석 현황 크게 보기 ↗');view.type='button';view.setAttribute('aria-label',`${content} ${dateText(activeDate)} 출석 현황 크게 보기`);view.addEventListener('click',()=>openDetail(s,view));card.append(view);
   area.append(card);
  }
@@ -98,23 +102,34 @@ function renderDetail(){
  next.addEventListener('click',()=>{activeSession=ofContent[idx+1];activeFilter='all';renderDetail()});
  roundNav.append(prev,current,next);
  const info=modeStats(s);
- modeGuide.textContent=showModes(s)?`${isPvP(s)?'직접 2장 · 오토 방어 1장':'직접 1장 · 분신 등록 0장'} · 참석자 추첨권 합계 ${info.tickets}장${info.unconfirmed?` (참여 방식 미확인 ${info.unconfirmed}명 · 임시 계산 포함)`:''}`:'10월 30일 이전 회차 · 기존 기준 (참석 1회당 1장)';
+ const rules=s.date<'2026-12-07'?(isPvP(s)?'직접 2장 · 오토 1장':'직접 1장 · 분신 0장'):(s.content==='신기 쟁탈전'?'직접 4장 · 오토 1장':s.content==='미혹의 정원'?'직접 3장 · 오토 1장':'참여 1장 (직접·분신)');
+ modeGuide.textContent=showModes(s)?`${rules} · 참석자 추첨권 합계 ${info.tickets}장${info.unconfirmed?` (참여 방식 미확인 ${info.unconfirmed}명 · 임시 계산 포함)`:''}`:'10월 30일 이전 회차 · 기존 기준 (참석 1회당 1장)';
  const totals=stat(s);summaryBar.replaceChildren();
  for(const key of displayOrder){const item=mk('div','summary-item '+key);item.append(mk('strong','',totals[key]),mk('span','',labels[key]));summaryBar.append(item)}
  renderFilters();renderMembers();
 }
 function renderFilters(){
- filterArea.replaceChildren();const options=[['all','전체'],...displayOrder.map(k=>[k,labels[k]])];
+ filterArea.replaceChildren(); const count=rankedMembers(activeSession).length;
+ const options=[['all','전체'],...displayOrder.map(k=>[k,labels[k]])];
+ if(RANK_CONTENTS.has(activeSession?.content)&&activeSession.date>='2026-12-07')options.push(['rank',`🏆 기여도 순위 (${count}명)`]);
  for(const [value,label] of options){const btn=mk('button','',label);btn.type='button';btn.setAttribute('aria-pressed',String(activeFilter===value));btn.addEventListener('click',()=>{activeFilter=value;renderFilters();renderMembers()});filterArea.append(btn)}
 }
 function renderMembers(){
- memberList.replaceChildren();const members=(activeSession?.members||[]).filter(m=>activeFilter==='all'||statusKey(m.status)===activeFilter);
- if(!members.length){memberList.append(mk('p','filter-empty','해당 상태인 문파원이 없어.'));return}
+ memberList.replaceChildren();
+ const members=activeFilter==='rank'?rankedMembers(activeSession):(activeSession?.members||[]).filter(m=>activeFilter==='all'||statusKey(m.status)===activeFilter);
+ memberList.classList.toggle('rank-list',activeFilter==='rank');
+ if(!members.length){memberList.append(mk('p','filter-empty',activeFilter==='rank'?'해당 회차에 공개된 개인 기여도 순위가 없어. 문주가 순위를 입력하고 Firebase 저장을 완료하면 여기에 표시돼.':'해당 상태인 문파원이 없어.'));return}
+ if(activeFilter==='rank')memberList.append(mk('p','rank-explainer','게임 내 주간 개인 기여도 순위 · 공동 순위는 동일 점수 / 누적 보상 순위와 별개'));
  for(const member of members){
-  const row=mk('div','member-row'),name=mk('span','member-name',member.name||'이름 없음'),key=statusKey(member.status),status=mk('span','state '+key,labels[key]);
-  const tags=mk('span','member-tags');tags.append(status);
-  const detail=modeInfo(member,activeSession);if(detail){tags.append(mk('span','mode-tag '+detail.kind,detail.text))}
-  row.append(name,tags);memberList.append(row)
+  const rank=RANK_CONTENTS.has(activeSession?.content)?contributionRank(member):null;
+  const row=mk('div','member-row'+(rank!==null?' has-rank':'')),name=mk('span','member-name',member.name||'이름 없음'),key=statusKey(member.status),status=mk('span','state '+key,labels[key]);
+  const tags=mk('span','member-tags');
+  if(rank!==null)tags.append(mk('span','rank-tag',`${rank}위 · +${11-rank}점`));
+  if(activeFilter!=='rank'){
+   tags.append(status);
+   const detail=modeInfo(member,activeSession);if(detail)tags.append(mk('span','mode-tag '+detail.kind,detail.text));
+  }
+  row.append(name,tags);memberList.append(row);
  }
 }
 function closeDetail(){if(dialog.open&&typeof dialog.close==='function')dialog.close();else{dialog.removeAttribute('open');document.body.style.overflow='';lastOpener?.focus()}}

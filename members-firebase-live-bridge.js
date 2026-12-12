@@ -41,6 +41,13 @@ function validate(data){
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const publicWithoutTimestamp=payload=>{const {publishedAt,...rest}=payload||{};return rest;};
+// 구버전 공개 출석 자료는 순위 필드가 없었다. 그 차이만 허용해 안전하게 이전할 수 있도록 한다.
+function withoutPublishedRanks(payload){
+ const cleaned=clone(publicWithoutTimestamp(payload));
+ for(const session of cleaned.sessions||[])for(const member of session.members||[])delete member.contributionRank;
+ return cleaned;
+}
+const hasPublishedRanks=payload=>(payload?.sessions||[]).some(s=>(s.members||[]).some(m=>Number.isInteger(m.contributionRank))); 
 async function hash(data){const array=new TextEncoder().encode(JSON.stringify(canonical(data)));const bytes=await crypto.subtle.digest('SHA-256',array);return [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,'0')).join('');}
 function publicPayload(raw){
  const payload=window.PARTY_ATTENDANCE_EXPORT?.createPayload(validate(raw));
@@ -77,8 +84,12 @@ async function getAndCheck(){
  const a=pr.data(),b=pu.data();
  if(!Number.isSafeInteger(a.revision)||a.revision<1||!Number.isSafeInteger(b.revision)||b.revision<1||b.format!=='party-attendance-public-v2')throw Error('운영 문서의 버전 또는 형식이 예상과 달라.');
  const raw=validate(a.data),preview=publicPayload(raw),rawHash=await hash(raw);
- if(b.sourceRevision!==a.revision||b.sourceDataHash!==rawHash||!equal(publicWithoutTimestamp(b.payload),publicWithoutTimestamp(preview)))throw Error('운영 출석 원본과 공개 장부가 달라. 서버 원본과 공개 장부가 일치하지 않아 편집을 중단했어. 절대 자동 덮어쓰지 않아.');
- return {raw,privateRev:a.revision,publicRev:b.revision,rawHash};
+ const currentPublic=publicWithoutTimestamp(b.payload),expectedPublic=publicWithoutTimestamp(preview);
+ const exactlyMatched=equal(currentPublic,expectedPublic);
+ // 신규 공개 순위 필드만 누락된 정상 구버전 자료일 때만 이행 가능. 나머지 충돌은 전부 차단.
+ const legacyMatched=!exactlyMatched&&!hasPublishedRanks(b.payload)&&hasPublishedRanks(preview)&&equal(currentPublic,withoutPublishedRanks(preview));
+ if(b.sourceRevision!==a.revision||b.sourceDataHash!==rawHash||(!exactlyMatched&&!legacyMatched))throw Error('운영 출석 원본과 공개 장부가 달라. 서버 원본과 공개 장부가 일치하지 않아 편집을 중단했어. 절대 자동 덮어쓰지 않아.');
+ return {raw,privateRev:a.revision,publicRev:b.revision,rawHash,needsRankPublish:legacyMatched};
 }
 onAuthStateChanged(auth,user=>{
  if(opened&&!admin())lock('로그인 계정이 변경되어 운영 출석 편집을 중지했어.');
@@ -110,6 +121,8 @@ $('s6Open').onclick=async()=>{
   opened=true;document.body.classList.add('stage6-ready');syncReady(true);window.dispatchEvent(new Event('focus'));
   setStatus(`✅ Firebase 실사용 장부 열기 완료 · ${src.raw.members.length}명 / ${src.raw.sessions.length}회차\n이 편집기에서 변경하면 Firebase 비공개/공개 문서에 동시에 저장돼.\n다른 탭에서 문파원 공개 출석 화면을 열어 두고 확인해 봐.`);
   pill('Firebase 장부 준비 · 자동 동기화');
+  // 구버전 공개 자료에 저장된 순위가 아직 없다면, 관리자 열기 동작 후 기존 데이터를 보존한 채 안전하게 동시 게시.
+  if(src.needsRankPublish){schedule(src.raw);}
  }catch(e){checked=false;setStatus('편집기 열기 중단: '+(e.code||e.message)+'\n데이터를 덮어쓰지 않았어.');}
  finally{busy=false;controls();}
 };
