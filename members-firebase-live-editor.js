@@ -100,6 +100,8 @@ const dateBtn=document.createElement('button');dateBtn.className='btn secondary'
 line.append(input,btn,dateWrap,eligibleWrap,dateBtn,toggle);if(!m.active){const tag=document.createElement('span');tag.textContent='탈퇴';tag.className='tag';line.append(tag)}list.append(line)}
 renderSessionManager();
 const session=state.sessions.find(s=>s.id===activeSession);
+// Separate Firebase Storage screenshot; no attendance JSON changes.
+window.PARTY_PROOF_EDITOR?.render(session);
 ensureContributionRankStyles();
 const bulk=$('confirmUnclassifiedBtn');
 if(bulk){const unknown=session&&session.date>=TICKET_START?state.members.filter(m=>state.attendance[session.id]?.[m.id]==='present'&&!state.participationModes?.[session.id]?.[m.id]):[];bulk.style.display=unknown.length?'inline-block':'none';bulk.textContent=`미확인 ${unknown.length}명 직접 참여로 확정`;}

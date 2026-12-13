@@ -50,7 +50,7 @@
       <div id="roundNav" class="round-nav"></div>
       <div id="statusSummary" class="summary-bar"></div>
       <div class="dialog-body">
-        <p id="modeGuide" class="mode-guide"></p>
+        <p id="modeGuide" class="mode-guide"></p><button type="button" id="proofDetailButton" class="proof-open-button" hidden>📷 이 회차 기여도 원본 스크린샷 보기</button>
         <div id="statusFilters" class="status-filters" aria-label="출석 상태 필터"></div>
         <div id="memberList" class="member-list"></div>
       </div>
@@ -61,6 +61,14 @@
     </div>
   </dialog>
 
-  <script defer src="attendance-view-firebase-live.js?v=20261212-public-ranks"></script>
+  <dialog id="proofDialog" class="proof-dialog" aria-labelledby="proofTitle">
+    <div class="proof-view-layout">
+      <div class="proof-view-head"><div><h2 id="proofTitle">📷 기여도 원본 스크린샷</h2><p id="proofSubtitle"></p></div><button type="button" id="closeProof" aria-label="사진 닫기">✕</button></div>
+      <div class="proof-view-body"><p id="proofHint" role="status">사진 불러오는 중…</p><img id="proofImage" alt="게임에서 촬영한 기여도 순위 원본 스크린샷" hidden></div>
+      <div class="proof-view-foot"><a id="proofOpenOriginal" href="#" target="_blank" rel="noopener noreferrer" hidden>원본 크기로 새 창에서 보기 ↗</a><button type="button" id="bottomCloseProof">닫기</button></div>
+    </div>
+  </dialog>
+  <script src="attendance-proof-path.js?v=20261214-v1"></script>
+  <script defer src="attendance-view-firebase-live.js?v=20261214-proof1"></script>
 </body>
 </html>

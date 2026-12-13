@@ -35,3 +35,22 @@ main{max-width:1160px;margin:auto;padding:34px 20px 44px}.eyebrow,.panel-caption
 .member-list.rank-list .member-row{background:linear-gradient(110deg,#484036,#2b3e56);border-color:#9c7848}
 .rank-explainer{grid-column:1/-1;margin:0 0 4px;font-size:12px;line-height:1.5;color:#d6c39b}
 @media(max-width:760px){.member-list.rank-list{grid-template-columns:1fr}.rank-tag{font-size:10px;padding:5px 6px}}
+
+/* 2026-12-14: 회차별 게임 원본 스크린샷 */
+.proof-open-button,.proof-card-button{padding:10px 13px;border-radius:9px;border:1px solid #d0a15b;background:#453c37;color:#ffe4b2;font-size:13px;font-weight:750;cursor:pointer}
+.proof-open-button{display:block;margin:0 0 13px;width:100%;text-align:center}
+.proof-open-button[hidden]{display:none}
+.proof-card-button{width:100%;margin-top:-8px}
+.proof-open-button:hover,.proof-card-button:hover{background:#5b4a37}
+.proof-dialog{padding:0;border:1px solid #8b7593;background:#1e2b40;color:#f2f5fc;width:min(1200px,96vw);max-width:96vw;max-height:95dvh;border-radius:14px;box-shadow:0 18px 70px #000a;overflow:hidden}
+.proof-dialog::backdrop{background:#02050ccc}
+.proof-view-layout{display:flex;flex-direction:column;max-height:95dvh}
+.proof-view-head{padding:14px 18px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid #435671}
+.proof-view-head h2{margin:0;font-size:20px;color:#f5d092}.proof-view-head p{margin:5px 0 0;color:#c6cee0;font-size:12px}
+.proof-view-head button,.proof-view-foot button{padding:8px 13px;background:#384966;border:1px solid #667995;color:#fff;border-radius:7px;cursor:pointer}
+.proof-view-body{overflow:auto;text-align:center;padding:10px 12px;min-height:90px}.proof-view-body p{color:#d8dded;font-size:13px}
+.proof-view-body img{display:block;max-width:100%;height:auto;margin:auto;border:1px solid #4c5e78}
+.proof-view-body img[hidden]{display:none}
+.proof-view-foot{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 18px;border-top:1px solid #435671}
+.proof-view-foot a{color:#fbd48d;font-size:13px;font-weight:750}
+@media(max-width:760px){.proof-dialog{width:100vw;max-width:100vw;max-height:100dvh;border-radius:0}.proof-view-layout{max-height:100dvh;height:100dvh}.proof-view-head{padding:12px}.proof-view-body{flex:1}.proof-view-head h2{font-size:17px}}

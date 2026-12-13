@@ -80,6 +80,11 @@ function renderDate(){
   if(showModes(s)){const m=modeStats(s);const detail=mk('p','card-ticket-info',`추첨권 합계 ${m.tickets}장${m.unconfirmed?` · 방식 확인 필요 ${m.unconfirmed}명 (임시 포함)`:''}`);card.append(detail)}
  if(RANK_CONTENTS.has(s.content)&&rankedMembers(s).length){card.append(mk('p','card-rank-info',`🏆 개인 기여도 ${rankedMembers(s).length}명 기록 · 상세창에서 순위 확인`))}
   const view=mk('button','view-button','출석 현황 크게 보기 ↗');view.type='button';view.setAttribute('aria-label',`${content} ${dateText(activeDate)} 출석 현황 크게 보기`);view.addEventListener('click',()=>openDetail(s,view));card.append(view);
+  // Dedicated Storage image, linked by content/date/round; no Firestore image data.
+  if(window.PARTY_ATTENDANCE_PROOF?.path(s)){
+   const proofBtn=mk('button','proof-card-button','📷 게임 기여도 원본 사진 보기');proofBtn.type='button';
+   proofBtn.addEventListener('click',()=>openProof(s));card.append(proofBtn);
+  }
   area.append(card);
  }
 }
@@ -106,6 +111,8 @@ function renderDetail(){
  modeGuide.textContent=showModes(s)?`${rules} · 참석자 추첨권 합계 ${info.tickets}장${info.unconfirmed?` (참여 방식 미확인 ${info.unconfirmed}명 · 임시 계산 포함)`:''}`:'10월 30일 이전 회차 · 기존 기준 (참석 1회당 1장)';
  const totals=stat(s);summaryBar.replaceChildren();
  for(const key of displayOrder){const item=mk('div','summary-item '+key);item.append(mk('strong','',totals[key]),mk('span','',labels[key]));summaryBar.append(item)}
+ const proofBtn=$('proofDetailButton');const canView=!!window.PARTY_ATTENDANCE_PROOF?.path(s);
+ proofBtn.hidden=!canView;if(canView)proofBtn.onclick=()=>openProof(s);
  renderFilters();renderMembers();
 }
 function renderFilters(){
@@ -132,6 +139,46 @@ function renderMembers(){
   row.append(name,tags);memberList.append(row);
  }
 }
+// Storage images are read separately; missing photos never block attendance visibility.
+const proofDialog=$('proofDialog');let proofRequest=0;
+async function openProof(s){
+ const path=window.PARTY_ATTENDANCE_PROOF?.path(s);if(!path)return;
+ const request=++proofRequest;
+ const image=$('proofImage'),link=$('proofOpenOriginal'),hint=$('proofHint');
+ image.hidden=true;image.removeAttribute('src');link.hidden=true;link.removeAttribute('href');
+ $('proofSubtitle').textContent=`${dateText(s.date)} · ${s.content} · ${s.round}회차`;
+ hint.hidden=false;hint.textContent='Firebase Storage에서 이 회차의 스크린샷을 확인 중…';
+ if(!proofDialog.open){if(typeof proofDialog.showModal==='function')proofDialog.showModal();else proofDialog.setAttribute('open','')}
+ try{
+  const [{getApps},{getStorage,ref,getDownloadURL}]=await Promise.all([
+   import('https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js'),
+   import('https://www.gstatic.com/firebasejs/13.0.0/firebase-storage.js')
+  ]);
+  const app=getApps().find(a=>a.name==='party-attendance-live-public');
+  if(!app)throw Error('공개 출석 Firebase 연결을 확인해 줘.');
+  const url=await getDownloadURL(ref(getStorage(app),path));
+  if(request!==proofRequest||!proofDialog.open)return;
+  image.onload=()=>{if(request===proofRequest){hint.hidden=true;}};
+  image.onerror=()=>{if(request===proofRequest){image.hidden=true;hint.hidden=false;hint.textContent='사진을 표시하지 못했어. 새 창에서 열어봐.';}};
+  image.alt=`${s.date} ${s.content} 개인 기여도 순위 스크린샷`;
+  image.src=url;image.hidden=false;link.href=url;link.hidden=false;
+ }catch(e){if(request!==proofRequest)return;
+  // An initial screenshot from the guild owner's 2026-12-11 battle ships with this patch.
+  const fallback=window.PARTY_ATTENDANCE_PROOF?.fallback(s);
+  if(fallback){
+   image.onload=()=>{if(request===proofRequest)hint.hidden=true};
+   image.onerror=()=>{if(request===proofRequest){image.hidden=true;hint.hidden=false;hint.textContent='기본 스크린샷 파일이 없어. GitHub에 함께 포함된 이미지도 올려 줘.'}};
+   image.src=fallback;image.hidden=false;link.href=fallback;link.hidden=false;
+   hint.textContent='12월 11일 신기쟁탈전 원본 스크린샷 불러오는 중…';return;
+  }
+  hint.textContent=e.code==='storage/object-not-found'?'아직 이 회차에 등록된 스크린샷이 없어. 문주가 업로드하면 여기서 볼 수 있어.':`사진을 확인할 수 없어: ${e.code||e.message}`;
+ }
+}
+function closeProof(){proofRequest++;if(proofDialog.open&&typeof proofDialog.close==='function')proofDialog.close();else proofDialog.removeAttribute('open')}
+$('closeProof').addEventListener('click',closeProof);
+$('bottomCloseProof').addEventListener('click',closeProof);
+proofDialog.addEventListener('click',e=>{if(e.target===proofDialog)closeProof()});
+proofDialog.addEventListener('close',()=>{proofRequest++;});
 function closeDetail(){if(dialog.open&&typeof dialog.close==='function')dialog.close();else{dialog.removeAttribute('open');document.body.style.overflow='';lastOpener?.focus()}}
 $('closeDialog').addEventListener('click',closeDetail);$('bottomCloseDialog').addEventListener('click',closeDetail);
 dialog.addEventListener('close',()=>{document.body.style.overflow='';lastOpener?.focus()});

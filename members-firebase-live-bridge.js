@@ -117,7 +117,7 @@ $('s6Open').onclick=async()=>{
   }
   localStorage.setItem(LOCAL_KEY,JSON.stringify(clone(src.raw)));
   localStorage.removeItem(DIRTY_KEY);
-  await classic('members-firebase-live-editor.js?v=20261103-stage8');
+  await classic('members-firebase-live-editor.js?v=20261214-proof1');
   opened=true;document.body.classList.add('stage6-ready');syncReady(true);window.dispatchEvent(new Event('focus'));
   setStatus(`✅ Firebase 실사용 장부 열기 완료 · ${src.raw.members.length}명 / ${src.raw.sessions.length}회차\n이 편집기에서 변경하면 Firebase 비공개/공개 문서에 동시에 저장돼.\n다른 탭에서 문파원 공개 출석 화면을 열어 두고 확인해 봐.`);
   pill('Firebase 장부 준비 · 자동 동기화');
