@@ -48,6 +48,13 @@ function attendanceCounts(s){const records=state.attendance[s.id]||{};let presen
  for(const m of state.members){if(!m.active&&!Object.prototype.hasOwnProperty.call(records,m.id))continue;if(beforeJoin(m,s))continue;
   const value=records[m.id];if(value==='present')present++;else if(value==='absent')absent++;else if(value==='exempt')exempt++;else missing++}
  return {present,absent,exempt,missing};}
+// Only current, active members with a truly blank attendance state may be bulk-filled.
+// Existing present / absent / exempt statuses, former members and pre-join members stay untouched.
+function uncheckedAttendanceMembers(session){
+ if(!session)return [];
+ const records=state.attendance?.[session.id]||{};
+ return state.members.filter(m=>m.active&&!beforeJoin(m,session)&&!Object.prototype.hasOwnProperty.call(records,m.id));
+}
 function el(tag,className,value){const node=document.createElement(tag);if(className)node.className=className;if(value!==undefined)node.textContent=String(value);return node}
 function editField(label,type,value,maxLength){const wrap=el('label');wrap.append(document.createTextNode(label));const input=document.createElement('input');input.type=type;input.value=value;if(maxLength)input.maxLength=maxLength;if(type==='number'){input.min='1';input.max='9999';input.step='1'}wrap.append(input);return {wrap,input}}
 function safeData(x){if(!x||typeof x!=='object'||!Array.isArray(x.members)||!Array.isArray(x.sessions)||!x.attendance||typeof x.attendance!=='object'||Array.isArray(x.attendance))throw Error('문파원/회차/출석 자료 형식이 올바르지 않아.');
@@ -105,6 +112,17 @@ window.PARTY_PROOF_EDITOR?.render(session);
 ensureContributionRankStyles();
 const bulk=$('confirmUnclassifiedBtn');
 if(bulk){const unknown=session&&session.date>=TICKET_START?state.members.filter(m=>state.attendance[session.id]?.[m.id]==='present'&&!state.participationModes?.[session.id]?.[m.id]):[];bulk.style.display=unknown.length?'inline-block':'none';bulk.textContent=`미확인 ${unknown.length}명 직접 참여로 확정`;}
+const fillBtn=$('fillUncheckedPresentBtn');
+if(fillBtn){
+ const unchecked=uncheckedAttendanceMembers(session);
+ fillBtn.disabled=!session||unchecked.length===0;
+ fillBtn.textContent=session?`✅ 미입력 ${unchecked.length}명 모두 참석 처리`:'회차 선택 후 일괄 참석 처리';
+ fillBtn.title='선택된 회차의 미입력자만 참석·직접 참여로 설정합니다. 기존 참석/불참/제외, 오토·분신, 기여도 순위는 유지됩니다.';
+ const fillHelp=$('bulkAttendanceHelp');
+ if(fillHelp)fillHelp.textContent=session?
+  `현재 회차의 미입력자 ${unchecked.length}명만 참석·직접 참여로 입력합니다. 이미 체크한 참석·불참·제외와 기존 참여 방식·순위는 바뀌지 않습니다.`:
+  '회차를 선택하면 미입력 문파원을 한꺼번에 참석 처리할 수 있습니다.';
+}
 $('currentSessionLabel').textContent=session?`${session.content} · ${session.round}회차 · ${sessionDescription(session)}`:'회차를 선택해 줘';const area=$('attendanceArea');area.replaceChildren();if(session){
  if(CONTRIBUTION_CONTENTS.has(session.content)){
   // 실제로 점수가 인정되는 직접 참여자만 집계한다. 공동 순위면 10명을 넘을 수도 있다.
@@ -339,6 +357,26 @@ if(bulkConfirm)bulkConfirm.onclick=()=>{
  if(!unknown.length){alert('참여 방식 미확인 참석자가 없어.');return}
  if(!confirm(`${session.content} ${session.date} · 참여 방식 미확인 ${unknown.length}명을 모두 직접 참여로 확정할까?\n실제로 오토·분신이었던 사람은 먼저 구분하거나 확정 후 반드시 수정해 줘.`))return;
  state.participationModes[session.id]??={};for(const m of unknown)state.participationModes[session.id][m.id]='direct';update();
+};
+// Fill only unchecked attendees in the selected session; never overwrite statuses or ranks.
+const fillUncheckedBtn=$('fillUncheckedPresentBtn');
+if(fillUncheckedBtn)fillUncheckedBtn.onclick=()=>{
+ const session=state.sessions.find(s=>s.id===activeSession);
+ if(!session){alert('먼저 출석 체크할 회차를 선택해 줘.');return;}
+ if(window.PARTY_LIVE_SYNC&&window.PARTY_LIVE_SYNC_READY!==true){alert('Firebase 장부가 준비된 뒤 일괄 참석 처리를 해 줘.');return;}
+ const unchecked=uncheckedAttendanceMembers(session);
+ if(!unchecked.length){alert('이 회차에 미입력 문파원이 없어.');return;}
+ if(!confirm(`${session.content} · ${session.round}회차 · ${session.date}\n\n미입력 ${unchecked.length}명만 참석 · 직접 참여로 바꿀까?\n\n✔ 이미 체크한 참석 / 불참 / 제외는 그대로 유지\n✔ 오토·분신 및 기여도 순위 기록은 그대로 유지\n✔ 가입 전·탈퇴 문파원은 자동 처리하지 않음\n\n오토·분신인 분은 처리 후 따로 변경해 줘.`))return;
+ const previous={attendance:state.attendance,participationModes:state.participationModes};
+ const sid=session.id;
+ state.attendance={...state.attendance,[sid]:{...(state.attendance[sid]||{})}};
+ state.participationModes={...(state.participationModes||{}),[sid]:{...(state.participationModes?.[sid]||{})}};
+ for(const m of unchecked){
+  state.attendance[sid][m.id]='present';
+  state.participationModes[sid][m.id]='direct';
+ }
+ if(!save()){Object.assign(state,previous);render();return;}
+ render();
 };
 // CONTRIBUTION RANKS (2026-12): stored alongside the private attendance state.
 // Never updates attendance, historical sessions or the public attendance payload.
