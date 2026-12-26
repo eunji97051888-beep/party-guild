@@ -3,6 +3,8 @@ const KEY='party-guild-firebase-live-editor-v1';const $=id=>document.getElementB
 const CONTENTS=['요신토벌령','결계지방어','미혹의 정원','신기 쟁탈전'];
 const EMPTY=()=>({version:1,members:[],sessions:[],attendance:{},participationModes:{},contributionRanks:{},contributionTieDraws:{}});
 let state;let activeSession=null;let sessionFilter="all";let editingSessionId=null;const roundSelection={};
+let attendanceSearchQuery="";
+let attendanceSearchSession=null;
 const uid=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'m'+Date.now().toString(36)+Math.random().toString(36).slice(2);
 const validDate=v=>typeof v==='string'&&(/^\d{4}-\d{2}-\d{2}$/.test(v)||v==='');
 const beforeJoin=(m,s)=>!!m.joinDate&&s.date<(m.eligibleFrom||m.joinDate)&&!state.attendance[s.id]?.[m.id];
@@ -99,6 +101,48 @@ try{state=safeData(JSON.parse(localStorage.getItem(KEY)||'null'))}catch{state=EM
 function save(){try{window.PARTY_HISTORY?.beforeSave(KEY,JSON.stringify(state));localStorage.setItem(KEY,JSON.stringify(state));window.PARTY_LIVE_SYNC?.(state);$('saveStatus').textContent='Firebase 원본·공개 장부 저장 대기';$('saveStatus').style.color='#e6c892';return true}catch(e){$('saveStatus').textContent='저장 실패! 백업 필요';alert('브라우저 저장에 실패했어: '+e.message);return false}}
 function update(){save();render()}
 function resetSelected(){if(activeSession&&!state.sessions.some(s=>s.id===activeSession))activeSession=null;if(!activeSession&&state.sessions.length)activeSession=state.sessions[0].id}
+// Search only filters rendered rows; it never changes attendance or Firebase state.
+function attendanceSearchKey(value){return String(value??'').normalize('NFC').trim().toLocaleLowerCase('ko-KR')}
+function applyAttendanceSearch(area){
+ const query=attendanceSearchKey(attendanceSearchQuery);
+ const rows=[...area.querySelectorAll('.attendrow[data-attendance-name]')];
+ let visible=0;
+ for(const row of rows){
+  const matches=!query||attendanceSearchKey(row.dataset.attendanceName).includes(query);
+  row.hidden=!matches;
+  if(matches)visible++;
+ }
+ const count=$('attendanceSearchCount');
+ if(count)count.textContent=visible+' / '+rows.length+'명 표시';
+ const empty=$('attendanceSearchEmpty');
+ if(empty)empty.hidden=!query||visible>0;
+ const clear=$('attendanceSearchClear');
+ if(clear)clear.disabled=!attendanceSearchQuery;
+}
+function addAttendanceSearch(area,session){
+ if(attendanceSearchSession!==session.id){attendanceSearchSession=session.id;attendanceSearchQuery=''}
+ const toolbar=el('div','attendance-search-toolbar');
+ const input=document.createElement('input');
+ input.id='attendanceSearchInput';
+ input.type='search';
+ input.placeholder='문파원 닉네임 검색';
+ input.setAttribute('aria-label','문파원 닉네임 검색');
+ input.autocomplete='off';
+ input.value=attendanceSearchQuery;
+ const clear=el('button','btn secondary','초기화');
+ clear.id='attendanceSearchClear';clear.type='button';
+ const count=el('span','attendance-search-count');
+ count.id='attendanceSearchCount';count.setAttribute('aria-live','polite');
+ input.addEventListener('input',()=>{attendanceSearchQuery=input.value;applyAttendanceSearch(area)});
+ input.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();clear.click()}});
+ clear.onclick=()=>{input.value='';attendanceSearchQuery='';applyAttendanceSearch(area);input.focus()};
+ toolbar.append(input,clear,count);
+ area.append(toolbar);
+ const note=el('p','help attendance-search-note','검색은 목록에만 적용돼. 일괄 참석 처리는 현재 회차 전체 미입력자에게 적용돼.');
+ area.append(note);
+ const empty=el('p','help attendance-search-empty','검색 결과가 없어. 닉네임을 다시 확인해 줘.');
+ empty.id='attendanceSearchEmpty';empty.hidden=true;area.append(empty);
+}
 function render(){resetSelected();const members=state.members.filter(m=>m.active||$('showInactive').checked);$('memberCount').textContent=`재적 ${state.members.filter(m=>m.active).length}명 / 전체 ${state.members.length}명`;
 const list=$('memberList');list.replaceChildren();if(!members.length){const p=document.createElement('p');p.className='muted';p.textContent='문파원을 먼저 추가해 줘.';list.append(p)}
 for(const m of members){const line=document.createElement('div');line.className='memberrow'+(m.active?'':' inactive');const input=document.createElement('input');input.value=m.name;input.maxLength=35;input.setAttribute('aria-label','닉네임 수정');const btn=document.createElement('button');btn.className='btn secondary';btn.textContent='닉네임 저장';btn.onclick=()=>{const name=input.value.trim();if(!name){alert('닉네임을 입력해 줘.');return}if(state.members.some(other=>other.id!==m.id&&other.name.toLowerCase()===name.toLowerCase())){alert('이미 사용 중인 닉네임이야.');return}m.name=name;update()};const toggle=document.createElement('button');toggle.className='btn '+(m.active?'danger':'secondary');toggle.textContent=m.active?'탈퇴 처리':'복귀';toggle.onclick=()=>{if(m.active&&!confirm(`${m.name} 문파원을 탈퇴 처리할까? 과거 출석 기록은 보존돼.`))return;m.active=!m.active;update()};const dateWrap=document.createElement('label');dateWrap.className='member-date-field';dateWrap.textContent='가입일 ';const joined=document.createElement('input');joined.type='date';joined.value=m.joinDate||'';joined.title='기존 문파원은 날짜를 몰라도 비워둘 수 있어';dateWrap.append(joined);
@@ -137,8 +181,9 @@ $('currentSessionLabel').textContent=session?`${session.content} · ${session.ro
   hint.append(guide,counter);
   area.append(hint);
  }
+ addAttendanceSearch(area,session);
  const records=state.attendance[session.id]||{};const sessionMembers=state.members.filter(m=>m.active||Object.prototype.hasOwnProperty.call(records,m.id));if(!sessionMembers.length){const p=document.createElement('p');p.className='muted';p.textContent='먼저 문파원을 추가해 줘.';area.append(p)}for(const m of sessionMembers){
- const r=document.createElement('div');r.className='attendrow'+(session.date>=TICKET_START?' ticket-mode-row':'');
+ const r=document.createElement('div');r.className='attendrow'+(session.date>=TICKET_START?' ticket-mode-row':'');r.dataset.attendanceName=m.name;
  const name=document.createElement('strong');name.textContent=m.name+(m.active?'':' (탈퇴)');
   const storedScoreRank=state.contributionRanks?.[session.id]?.[m.id];
   const hasScoredRank=CONTRIBUTION_CONTENTS.has(session.content)&&Number.isInteger(storedScoreRank)&&storedScoreRank>=1&&storedScoreRank<=10&&contributionIsDirect(m.id,session);
@@ -210,7 +255,9 @@ $('currentSessionLabel').textContent=session?`${session.content} · ${session.ro
   rankWrap.append(rankNote);r.append(rankWrap);
  }
  area.append(r)
-}}
+ }
+ applyAttendanceSearch(area);
+}
 const stats=$('statsBody');stats.replaceChildren();for(const m of state.members.filter(m=>m.active||$('showInactive').checked)){const counts={present:0,absent:0,exempt:0,missing:0,prejoin:0};for(const s of state.sessions){if(beforeJoin(m,s)){counts.prejoin++;continue}const v=state.attendance[s.id]?.[m.id];if(v==='present')counts.present++;else if(v==='absent')counts.absent++;else if(v==='exempt')counts.exempt++;else counts.missing++}const denom=counts.present+counts.absent;const cells=[m.name+(m.active?'':' (탈퇴)'),m.joinDate||'미확인',counts.present,counts.absent,counts.exempt,counts.missing,counts.prejoin,`${counts.present}/${denom}`,denom?Math.round(counts.present/denom*100)+'%':'—'];const tr=document.createElement('tr');for(const t of cells){const td=document.createElement('td');td.textContent=String(t);tr.append(td)}stats.append(tr)}
 renderContentStats();renderContributionPanel();}
 // 회차 삭제는 해당 session ID에 연결된 자료만 정리한다. 다른 회차·문파원은 변경하지 않는다.
@@ -457,6 +504,14 @@ function ensureContributionRankStyles(){
  if($('partyRankInputStyles'))return;
  const style=document.createElement('style');style.id='partyRankInputStyles';
  style.textContent=`
+ #attendanceArea .attendrow[hidden],#attendanceSearchEmpty[hidden]{display:none!important}
+ .attendance-search-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
+ .attendance-search-toolbar input{flex:1 1 200px;min-width:0;max-width:420px;width:100%;padding:10px 12px;background:#202a3d;border:1px solid #65728a;border-radius:7px;color:#f5f6fa;font-size:14px}
+ .attendance-search-toolbar input:focus{outline:2px solid #d7b672;outline-offset:1px}
+ .attendance-search-toolbar input::placeholder{color:#aeb9cd}
+ .attendance-search-count{font-size:12px;color:#e9cf9b;white-space:nowrap;margin-left:auto;font-variant-numeric:tabular-nums}
+ .attendance-search-note{margin:3px 0 10px}
+ .attendance-search-empty{padding:12px;text-align:center}
  .attendrow.ticket-mode-row.contribution-input-row{grid-template-columns:minmax(90px,1fr) minmax(125px,180px) minmax(175px,245px) minmax(160px,200px);gap:10px}
  .attendrow.contribution-input-row:not(.ticket-mode-row){grid-template-columns:minmax(100px,1fr) minmax(150px,270px) minmax(160px,220px);gap:10px}
  .contribution-rank-input{display:grid;gap:4px;min-width:0}
