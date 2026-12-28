@@ -64,6 +64,8 @@
  window.addEventListener('party-content-home-changed',event=>{
   const next=event.detail;if(!next||!Array.isArray(next.events)||!Array.isArray(next.notices))return;
   Object.assign(data,next);
+  // Use the latest Firebase schedule for the day tabs, not the initial GitHub fallback.
+  activeEvents=next.events;
   sortedNotices=data.notices.slice().sort((a,b)=>Number(Boolean(b.pinned))-Number(Boolean(a.pinned))||(b.date||'').localeCompare(a.date||''));
   publicPage=0;$('noticeCount').textContent=sortedNotices.length+'개 공지';
   $('quoteTitle').textContent=data.quoteTitle??'함께 즐기고 웃는 우리 문파';
